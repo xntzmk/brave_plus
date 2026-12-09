@@ -9,7 +9,7 @@
 把 [Chrome++](https://github.com/Bush2021/chrome_plus)（GPL-3.0）移植到 **Brave Origin** 上的版本。
 不是新写的浏览器补丁：仍然走 `version.dll` 劫持 + Detours + UI Automation，只改了两处适配。
 
-- 基于上游 **1.18.3**（commit `6cef3cb`）
+- 基于上游 **1.20.2**（commit `32f526e`）
 - 实测环境：Brave Origin 156.1.98.63 / Windows 11 26340
 
 ## 功能
@@ -93,9 +93,9 @@ build.cmd vs x64 release
 - 工程依赖 VC-LTL（CMake 的 FetchContent 从 GitHub Releases 下载），国内网络可能失败。
   可先手动下载 `VC-LTL-Binary.7z`（v5.3.1）放到构建目录的 `_deps/vc_ltl-subbuild/vc_ltl-populate-prefix/src/`，
   或用镜像 + `curl --ssl-no-revoke`；也可 `-DCHROME_PLUS_USE_VC_LTL=OFF` 跳过（运行时已用 /MT，只是体积略大）。
-- 仓库如果放在同步盘（如 `D:\\Sync`），增量构建可能卡住；建议把构建目录放到本地临时目录：
-  `cmake --preset vs -B %TEMP%\\bp-build -A x64 -DCHROME_PLUS_ARCH=x64`。
-打包发布：`pwsh brave\pack.ps1 -Version 1.18.3-brave.1`（生成带 SHA256 的 zip）。
+- 仓库如果放在同步盘（如 `D:\Sync`），增量构建可能卡住；建议把构建目录放到本地临时目录：
+  `cmake --preset vs -B %TEMP%\bp-build -A x64 -DCHROME_PLUS_ARCH=x64`。
+打包发布：`pwsh brave\pack.ps1 -Version 1.20.2-brave.1`（生成带 SHA256 的 zip）。
 
 ## 许可
 

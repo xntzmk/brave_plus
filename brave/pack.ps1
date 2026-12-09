@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 param(
-  [string]$Version = '1.18.3-brave.1',
+  [string]$Version = '1.20.2-brave.1',
   [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Stop'
