@@ -22,7 +22,7 @@
 | 按住右键滚轮 | 在页面任意位置按住右键滚动切标签 |
 | 保留最后标签 | 最后一个标签不是新标签页时，先开一个新标签页再关旧的，窗口保留 |
 | 最后一个标签是新标签页 | 直接关闭窗口（本移植新增的行为） |
-| 切标签快捷键 | `[tabs] prev_tab_key` / `next_tab_key` 可配置，默认 `,` / `.` |
+| 切标签快捷键 | `[tabs] prev_tab_key` / `next_tab_key` 可配置，默认 `Shift+H` / `Shift+L` |
 
 ## 安装
 
@@ -47,18 +47,19 @@ keep_last_tab=1
 wheel_tab=0            ; 0 = 在标签栏滚动不切标签（只手按住右键滚轮切）
 wheel_tab_when_press_rbutton=1
 
-prev_tab_key=,         ; 上一个标签 (command 34017)
-next_tab_key=.         ; 下一个标签 (command 34016)
+prev_tab_key=Shift+H    ; 上一个标签 (command 34017)
+next_tab_key=Shift+L    ; 下一个标签 (command 34016)
 tab_key_skip_in_input=1 ; 光标在输入框/地址栏时，上面两个键不触发
 ```
 
 `prev_tab_key` / `next_tab_key` 默认只在**焦点不在输入框时**触发（`tab_key_skip_in_input=1`）：
-地址栏、`<input>`、`<textarea>`、contenteditable 里按 `,` / `.` 会正常输入字符；
+地址栏、`<input>`、`<textarea>`、contenteditable 里按 `Shift+H` / `Shift+L` 会正常输入大写字符；
 焦点在网页正文时才会切换标签。判定用 UI Automation 的 focus-changed 事件维护一个缓存标志，
 键盘钩子只读这个标志，不会因为查 UIA 导致按键卡顿。
 
-把它设成 `0` 就回到"全局拦截"的旧行为（到处都打不出逗号点号）。
-想保留打字就把值改成带修饰键的写法，例如 `Alt+,` / `Alt+.`，改完重启 Brave 即可，无需重编译。
+把它设成 `0` 就回到"全局拦截"的旧行为（到处都打不出大写 H / L）。
+想换成别的组合键，就照"修饰键+键"的写法填，例如 `Alt+h` / `Alt+l`，改完重启 Brave 即可，无需重编译。
+键名不区分大小写，但修饰键必须显式写出：只写 `H`（或 `h`）表示**不按 Shift** 的 H 键；要按 Shift 就写 `Shift+H`。
 
 ## 和上游的差异
 
