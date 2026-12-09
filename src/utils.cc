@@ -8,8 +8,11 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cwctype>
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <optional>
@@ -22,14 +25,28 @@
 // Global variable definitions
 HMODULE hInstance = nullptr;
 
+std::wstring GetExePath() {
+  // With long paths enabled the path can pass MAX_PATH, up to the 32767
+  // characters of the `\\?\` form.
+  constexpr DWORD kMaxLength = 32768;
+  for (DWORD size = 512; size <= kMaxLength; size *= 2) {
+    std::wstring path(size, L'\0');
+    const DWORD length = ::GetModuleFileNameW(nullptr, path.data(), size);
+    if (length == 0) {
+      return L"";
+    }
+    if (length < size) {
+      path.resize(length);
+      return path;
+    }
+  }
+  return L"";
+}
+
 // Global constants - use functions to avoid static initialization order issues
 const std::wstring& GetAppDir() {
-  static std::wstring app_dir = []() {
-    wchar_t path[MAX_PATH];
-    ::GetModuleFileName(nullptr, path, MAX_PATH);
-    ::PathRemoveFileSpec(path);
-    return std::wstring(path);
-  }();
+  static std::wstring app_dir =
+      std::filesystem::path(GetExePath()).parent_path().wstring();
   return app_dir;
 }
 
@@ -104,7 +121,7 @@ void compression_html(std::string& html) {
   auto lines = StringSplit(html, '\n');
   html.clear();
   for (auto& line : lines) {
-    html += "\n";
+    html += '\n';
     html += trim(line);
   }
 }
@@ -174,6 +191,15 @@ std::span<uint8_t> SearchMemory(std::span<uint8_t> src,
   return {};
 }
 
+uint64_t Fnv1aHash(std::span<const std::byte> bytes) {
+  uint64_t hash = 14695981039346656037ULL;
+  for (std::byte b : bytes) {
+    hash ^= static_cast<uint64_t>(b);
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
 std::wstring GetIniString(const wchar_t* section,
                           const wchar_t* key,
                           const wchar_t* default_value) {
@@ -198,16 +224,39 @@ int GetIniInt(const wchar_t* section, const wchar_t* key, int default_value) {
                                                   GetIniPath().c_str()));
 }
 
-std::wstring CanonicalizePath(const std::wstring& path) {
-  TCHAR temp[MAX_PATH];
-  ::PathCanonicalize(temp, path.data());
-  return std::wstring(temp);
+std::wstring GetAbsolutePath(const std::wstring& path) {
+  const DWORD size = ::GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+  if (size == 0) {
+    return path;
+  }
+  std::wstring buffer(size, L'\0');
+  const DWORD length =
+      ::GetFullPathNameW(path.c_str(), size, buffer.data(), nullptr);
+  if (length == 0 || length >= size) {
+    return path;
+  }
+  buffer.resize(length);
+  return buffer;
 }
 
-std::wstring GetAbsolutePath(const std::wstring& path) {
-  wchar_t buffer[MAX_PATH];
-  ::GetFullPathNameW(path.c_str(), MAX_PATH, buffer, nullptr);
-  return buffer;
+std::wstring GetDirectoryId(const std::wstring& path) {
+  const HANDLE directory = ::CreateFileW(
+      path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (directory == INVALID_HANDLE_VALUE) {
+    return L"";
+  }
+  // The file index and the volume serial number identify a file on a computer:
+  // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information
+  BY_HANDLE_FILE_INFORMATION info{};
+  const BOOL succeeded = ::GetFileInformationByHandle(directory, &info);
+  ::CloseHandle(directory);
+  if (!succeeded) {
+    return L"";
+  }
+  return std::to_wstring(info.dwVolumeSerialNumber) + L"-" +
+         std::to_wstring(info.nFileIndexHigh) + L"-" +
+         std::to_wstring(info.nFileIndexLow);
 }
 
 std::wstring ExpandEnvironmentPath(const std::wstring& path) {
@@ -249,7 +298,7 @@ void ExecuteCommand(int id, HWND hwnd) {
   ::PostMessageW(hwnd, WM_SYSCOMMAND, id, 0);
 }
 
-void LaunchCommands(const std::wstring& get_commands) {
+void LaunchCommands(const std::wstring& get_commands, DWORD wait_ms) {
   auto commands = StringSplit(
       get_commands,
       L';');  // Quotes should not be used as they can cause errors with paths
@@ -258,20 +307,41 @@ void LaunchCommands(const std::wstring& get_commands) {
   if (commands.empty()) {
     return;
   }
+  const std::wstring comspec = ExpandEnvironmentPath(L"%ComSpec%");
+  std::vector<HANDLE> processes;
   for (const auto& command : commands) {
+    if (command.empty()) {
+      continue;
+    }
     std::wstring expanded_path = ExpandEnvironmentPath(command);
     ReplaceStringInPlace(expanded_path, L"%app%", GetAppDir());
 
-    // Using `start` launches the command in a new window asynchronously,
-    // avoiding blocking Chrome's main thread. For more details:
+    // `cmd` waits for the program it runs, so waiting for `cmd` while Chrome
+    // runs blocks Chrome and hid IDM's floating bar. See:
     // https://github.com/Bush2021/chrome_plus/issues/130#issuecomment-2925782726
-    // https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/start
-    //  `cmd /c` ensures the command window exits after execution, preventing
-    //  the "Not enough memory resources are available to process this command"
-    //  error even when all commands run successfully.
-    std::wstring cmd =
-        LR"(start "chrome++ cmd" cmd /c ")" + expanded_path + LR"(")";
-    _wsystem(cmd.c_str());
+    // `CREATE_NO_WINDOW` hides the console that `cmd` and console programs
+    // share, and GUI programs keep their windows. A command that needs a
+    // console opens one with `start "" <command>`. See:
+    // https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags
+    // `/s` stays out: it strips the quotes around a lone path with spaces,
+    // which GetPrivateProfileString has already taken from the INI value. See:
+    // https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd
+    std::wstring command_line = LR"(cmd /d /c ")" + expanded_path + LR"(")";
+    STARTUPINFOW startup_info{.cb = sizeof(STARTUPINFOW)};
+    PROCESS_INFORMATION process_info{};
+    if (::CreateProcessW(comspec.c_str(), command_line.data(), nullptr, nullptr,
+                         FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                         &startup_info, &process_info)) {
+      ::CloseHandle(process_info.hThread);
+      processes.emplace_back(process_info.hProcess);
+    }
+  }
+  if (!processes.empty()) {
+    ::WaitForMultipleObjects(static_cast<DWORD>(processes.size()),
+                             processes.data(), TRUE, wait_ms);
+  }
+  for (const HANDLE process : processes) {
+    ::CloseHandle(process);
   }
 }
 

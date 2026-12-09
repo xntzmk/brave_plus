@@ -27,11 +27,11 @@ void Config::LoadConfig() {
   disk_cache_dir_ = LoadDirPath(L"cache");
   boss_key_ = GetIniString(L"general", L"boss_key", L"");
   translate_key_ = GetIniString(L"general", L"translate_key", L"");
-  show_password_ = GetIniInt(L"general", L"show_password", 1) != 0;
   win32k_ = GetIniInt(L"general", L"win32k", 0) != 0;
   ignore_policies_ = GetIniInt(L"general", L"ignore_policies", 0) != 0;
   suppress_false_upgrade_notification_ =
       GetIniInt(L"general", L"suppress_false_upgrade_notification", 0) != 0;
+  managed_updates_ = GetIniInt(L"general", L"managed_updates", 0) != 0;
 
   // tabs
   keep_last_tab_ = GetIniInt(L"tabs", L"keep_last_tab", 1) != 0;
@@ -93,7 +93,7 @@ void Config::LoadKeyMappings() {
 }
 
 std::optional<std::wstring> Config::LoadDirPath(const std::wstring& dir_type) {
-  std::wstring path = CanonicalizePath(GetAppDir() + L"\\..\\" + dir_type);
+  std::wstring path = GetAbsolutePath(GetAppDir() + L"\\..\\" + dir_type);
   std::wstring dir_key = dir_type + L"_dir";
   std::wstring dir_buffer =
       GetIniString(L"general", dir_key.c_str(), path.c_str());
